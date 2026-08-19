@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>RAG Chatbot</title>
+<style>
+  body { font-family: -apple-system, Arial, sans-serif; max-width: 700px; margin: 40px auto; padding: 0 16px; color: #222; }
+  h1 { font-size: 20px; }
+  #upload-box { border: 2px dashed #ccc; padding: 16px; border-radius: 8px; margin-bottom: 20px; }
+  #chat-box { border: 1px solid #ddd; border-radius: 8px; height: 400px; overflow-y: auto; padding: 12px; margin-bottom: 12px; }
+  .msg { margin: 8px 0; padding: 8px 12px; border-radius: 8px; max-width: 80%; }
+  .user { background: #DCF0FF; margin-left: auto; text-align: right; }
+  .bot { background: #F1F1F1; }
+  .sources { font-size: 12px; color: #777; margin-top: 4px; }
+  #input-row { display: flex; gap: 8px; }
+  input[type=text] { flex: 1; padding: 8px; }
+  button { padding: 8px 14px; cursor: pointer; }
+  #status { font-size: 13px; color: #666; margin-top: 6px; }
+</style>
+</head>
+<body>
+
+<h1>📄 RAG Chatbot</h1>
+
+<div id="upload-box">
+  <input type="file" id="fileInput" accept=".pdf,.docx,.txt">
+  <button onclick="uploadFile()">Upload & Index</button>
+  <div id="status"></div>
+</div>
+
+<div id="chat-box"></div>
+
+<div id="input-row">
+  <input type="text" id="questionInput" placeholder="Ask a question about your document..." onkeydown="if(event.key==='Enter') sendMessage()">
+  <button onclick="sendMessage()">Send</button>
+</div>
+
+<script>
+  // Persist session id in localStorage so refreshing the page keeps memory.
+  let sessionId = localStorage.getItem("rag_session_id");
+
+  function addMessage(text, sender, sources) {
+    const box = document.getElementById("chat-box");
+    const div = document.createElement("div");
+    div.className = "msg " + sender;
+    div.textContent = text;
+    if (sources && sources.length) {
+      const s = document.createElement("div");
+      s.className = "sources";
+      s.textContent = "Sources: " + sources.join(", ");
+      div.appendChild(s);
+    }
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  async function uploadFile() {
+    const fileInput = document.getElementById("fileInput");
+    const status = document.getElementById("status");
+    if (!fileInput.files.length) {
+      status.textContent = "Choose a file first.";
+      return;
+    }
+    const formData = new FormData();
+    formData.append("file", fileInput.files[0]);
+    status.textContent = "Uploading and indexing...";
+
+    const res = await fetch("/upload", { method: "POST", body: formData });
+    const data = await res.json();
+    status.textContent = res.ok
+      ? `Indexed ${data.chunks_added} chunks from ${fileInput.files[0].name}`
+      : `Error: ${data.error}`;
+  }
+
+  async function sendMessage() {
+    const input = document.getElementById("questionInput");
+    const question = input.value.trim();
+    if (!question) return;
+
+    addMessage(question, "user");
+    input.value = "";
+
+    const res = await fetch("/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question, session_id: sessionId }),
+    });
+    const data = await res.json();
+
+    if (res.ok) {
+      sessionId = data.session_id;
+      localStorage.setItem("rag_session_id", sessionId);
+      addMessage(data.answer, "bot", data.sources);
+    } else {
+      addMessage("Error: " + data.error, "bot");
+    }
+  }
+</script>
+
+</body>
+</html>
